@@ -290,7 +290,10 @@ function extractAll(html){
   roots.forEach((root, ri) => {
     const aid = root.id || (arts.length ? "__a" + ri : "__body");
     const chap = ((root.querySelector("h1,h2") || {}).textContent || "").replace(/\s+/g, " ").trim();
-    blockEls(root).forEach((b, k) => out.push({ aid, k, text: b.text, chap }));
+    // the name the book's own router uses for this lecture (e.g. article id "v-q05" is opened by "#q05")
+    const cands = [root.getAttribute("data-pid"), root.id, (root.id || "").replace(/^v-/, "")].filter((x, j, a) => x && a.indexOf(x) === j);
+    const hid = cands.find(c => d.querySelector(`a[href="#${CSS.escape(c)}"]`)) || cands[0] || "";
+    blockEls(root).forEach((b, k) => out.push({ aid, k, text: b.text, chap, hid, cands }));
   });
   return out;
 }
@@ -325,17 +328,31 @@ function hookFrame(){
   if (frameLoaded){ frameLoaded(); frameLoaded = null; }
 }
 $("bookFrame").addEventListener("load", hookFrame);
+function shown(root){
+  if (!root || !root.isConnected) return false;
+  if (root.closest("[hidden]")) return false;
+  const w = root.ownerDocument.defaultView;
+  for (let e = root; e && e.nodeType === 1; e = e.parentElement){ if (w.getComputedStyle(e).display === "none") return false; }
+  return true;
+}
 async function showLecture(b){
-  if (liveEl(b)) return liveEl(b);
-  if (b.aid.startsWith("__")) return null;
+  const now = () => { fdoc = $("bookFrame").contentDocument; for (const k in liveCache) delete liveCache[k]; return rootFor(fdoc, b.aid); };
+  if (b.aid.startsWith("__") || shown(rootFor(fdoc, b.aid))) return liveEl(b);
   const w = $("bookFrame").contentWindow;
-  const reloaded = new Promise(r => { frameLoaded = r; });
-  try { w.location.hash = b.aid; } catch(e){}
-  // the book either reloads itself or re-renders in place; wait for whichever
-  await Promise.race([reloaded, new Promise(r => setTimeout(r, 1500))]);
-  await new Promise(r => setTimeout(r, 250));
-  fdoc = $("bookFrame").contentDocument;
-  for (const k in liveCache) delete liveCache[k];
+  const names = [b.hid, ...(b.cands || [b.aid])].filter((x, j, a) => x && a.indexOf(x) === j);
+  for (const h of names){
+    try {
+      if (w.location.hash === "#" + h){ w.location.hash = ""; await new Promise(r => setTimeout(r, 60)); }
+      w.location.hash = h;
+    } catch(e){ continue; }
+    // the book re-renders in place (or reloads); wait until this lecture is actually on screen
+    const t0 = Date.now();
+    while (Date.now() - t0 < 1500){
+      await new Promise(r => setTimeout(r, 80));
+      if (shown(now())){ await new Promise(r => setTimeout(r, 150)); now(); return liveEl(b); }
+    }
+  }
+  now();
   return liveEl(b);
 }
 
