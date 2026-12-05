@@ -325,9 +325,30 @@ function hookFrame(){
   fdoc.head.appendChild(st);
   quietUntil = Date.now() + 1500;
   f.contentWindow.addEventListener("scroll", userScrolled, { passive:true });
+  f.contentWindow.addEventListener("hashchange", followBook);
+  // links that leave the book open in a new tab instead of replacing it
+  fdoc.addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest("a[href]"); if (!a) return;
+    if (!a.getAttribute("href").startsWith("#")) a.target = "_blank";
+  }, true);
   if (frameLoaded){ frameLoaded(); frameLoaded = null; }
 }
 $("bookFrame").addEventListener("load", hookFrame);
+// the reader tapped a link inside the book (next lecture, table of contents): move the player there
+let ownNav = false;
+function followBook(){
+  if (ownNav || !blocks.length) return;
+  setTimeout(() => {
+    if (ownNav) return;
+    fdoc = $("bookFrame").contentDocument; for (const k in liveCache) delete liveCache[k];
+    const curAid = (blocks[cur] || {}).aid;
+    if (curAid && shown(rootFor(fdoc, curAid))) return;
+    const i = blocks.findIndex(b => !b.aid.startsWith("__") && shown(rootFor(fdoc, b.aid)));
+    if (i < 0) return;
+    lastUserScroll = 0;
+    if (playing) playAt(i, 0, true); else { cur = i; piece = 0; mark(i, true); showNow(); saveSoon(); }
+  }, 120);
+}
 function shown(root){
   if (!root || !root.isConnected) return false;
   if (root.closest("[hidden]")) return false;
@@ -340,7 +361,8 @@ async function showLecture(b){
   if (b.aid.startsWith("__") || shown(rootFor(fdoc, b.aid))) return liveEl(b);
   const w = $("bookFrame").contentWindow;
   const names = [b.hid, ...(b.cands || [b.aid])].filter((x, j, a) => x && a.indexOf(x) === j);
-  for (const h of names){
+  ownNav = true;
+  try { for (const h of names){
     try {
       if (w.location.hash === "#" + h){ w.location.hash = ""; await new Promise(r => setTimeout(r, 60)); }
       w.location.hash = h;
@@ -351,11 +373,12 @@ async function showLecture(b){
       await new Promise(r => setTimeout(r, 80));
       if (shown(now())){ await new Promise(r => setTimeout(r, 150)); now(); return liveEl(b); }
     }
-  }
+  } } finally { setTimeout(() => { ownNav = false; }, 200); }
   now();
   return liveEl(b);
 }
 
+let frameUrl = null;
 async function openBook(id){
   book = await Books.get(id);
   book.opened = Date.now(); Books.put(book);
@@ -365,7 +388,9 @@ async function openBook(id){
   book.total = blocks.length; Books.put(book);
   cur = Math.min(book.pos || 0, Math.max(0, blocks.length - 1));
   const loaded = new Promise(r => { frameLoaded = r; });
-  $("bookFrame").srcdoc = book.html;
+  if (frameUrl) URL.revokeObjectURL(frameUrl);
+  frameUrl = URL.createObjectURL(new Blob([book.html], { type:"text/html" }));
+  $("bookFrame").src = frameUrl;
   await loaded;
   await new Promise(r => setTimeout(r, 300)); // let the book's own scripts build
   if (blocks.length) await mark(cur, true);
@@ -375,7 +400,7 @@ async function openBook(id){
 function closeBook(){
   stop();
   if (book){ book.pos = cur; Books.put(book); }
-  $("bookFrame").srcdoc = ""; book = null; blocks = []; fdoc = null;
+  $("bookFrame").src = "about:blank"; if (frameUrl){ URL.revokeObjectURL(frameUrl); frameUrl = null; } book = null; blocks = []; fdoc = null;
   $("reader").classList.add("hidden"); $("lib").classList.remove("hidden"); renderLib();
 }
 $("backBtn").onclick = closeBook;
