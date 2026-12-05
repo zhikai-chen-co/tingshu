@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v6</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v7</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -314,12 +314,13 @@ function sayText(node){
   };
   walk(node, false);
   // plain-text readings: 挨拶(あいさつ)
-  s = s.replace(/([\u3400-\u9fff々〆ヶ]+)[(（]([\u3041-\u309f\u30a0-\u30ffー]+)[)）]/g, "$1\u0001$2\u0002");
+  s = s.replace(/([\u3400-\u9fff々〆ヶ]+)[(（]([\u3041-\u309f\u30a1-\u30faー]+)[)）]/g, "$1\u0001$2\u0002");
   return s.replace(/\s+/g, " ").trim();
 }
 const isKana = c => /[\u3041-\u309f\u30a0-\u30ff\u31f0-\u31ff\uff66-\uff9f]/.test(c) && c !== "・";
 const isKanji = c => /[\u3400-\u9fff々〆ヶ]/.test(c);
 // characters that almost never appear in Japanese text: a word containing one is Chinese
+const READ_STOP = new Set("过是这那们个说么吗呢吧还让给从里为也很把跟并经该讲语词课听读写习汉动态时间问题对发现实际样种应关书长头东门而或叫只哪谁什怎其则于两变后");
 const ZH_ONLY = new Set("是这那们个说么吗呢吧过还让给从里为也很把跟并经该讲语词课听读写习汉动态时间问题对发现实际样种应关书长头东门而或叫只哪谁什怎其则于两变后");
 // split speech text into runs of { ja, text } with readings already substituted
 function langRuns(s){
@@ -333,7 +334,11 @@ function langRuns(s){
     if (c === "\u0004"){ force = Math.max(0, force - 1); continue; }
     if (c === "\u0001"){
       const j = s.indexOf("\u0002", i); const r = s.slice(i + 1, j < 0 ? s.length : j); i = j < 0 ? s.length : j;
-      let k = tk.length, n = 0; while (k > 0 && tk[k - 1].t === "K"){ k--; n++; }
+      // the reading belongs to the kanji just before it, never to Chinese text further back:
+      // stop at a marked span's edge, at a character only Chinese uses, and once there is a kanji per kana
+      const last = tk[tk.length - 1];
+      let k = tk.length, n = 0;
+      while (k > 0 && tk[k - 1].t === "K" && tk[k - 1].g === last.g && tk[k - 1].z === last.z && !READ_STOP.has(tk[k - 1].c) && n < r.length){ k--; n++; }
       // the reading can cover kana inside the word too: 言い訳(いいわけ)
       if (n){
         let best = k;
@@ -345,7 +350,8 @@ function langRuns(s){
         }
         if (best < k){ n = tk.length - best; k = best; }
       }
-      if (n){ const g = tk.splice(k, n); tk.push({ t:"R", c: g.map(x => x.c).join(""), r, n, f: g[0].f, g: g[0].g }); }
+      if (n){ const g = tk.splice(k, n); tk.push({ t:"R", c: g.map(x => x.c).join(""), r, n, f: g[0].f, g: g[0].g, z: g[0].z }); }
+      else for (const ch of "(" + r + ")") tk.push({ t: isKana(ch) ? "A" : "O", c: ch, f: force > 0 && !zh, g: force > 0 && !zh ? region : 0, z: zh > 0 }); // nothing to attach to: say it as written
       continue;
     }
     tk.push({ t: isKana(c) ? "A" : isKanji(c) ? "K" : "O", c, f: force > 0 && !zh, g: force > 0 && !zh ? region : 0, z: zh > 0 });
@@ -361,7 +367,7 @@ function langRuns(s){
     const said = w.map(x => x.t === "R" ? x.r : x.c).join("");
     if (w.some(x => x.t === "K")){
       const tail = said.match(/[\u3041-\u309f\u30a0-\u30ffー]*$/)[0];
-      if (y.endsWith(tail) && y.length > tail.length){ tk.splice(k, j + 1 - k, { t:"R", c: w.map(x => x.c).join(""), r: y, n: 0, f: w[0].f, g: w[0].g }); i = k; }
+      if (y.endsWith(tail) && y.length > tail.length){ tk.splice(k, j + 1 - k, { t:"R", c: w.map(x => x.c).join(""), r: y, n: 0, f: w[0].f, g: w[0].g, z: w[0].z }); i = k; }
     } else if (said === y){ tk.splice(i, j + 1 - i); i--; }
   }
   // language of each token: kana and annotated kanji are Japanese, plain kanji Chinese, the rest follows its neighbours
@@ -383,7 +389,9 @@ function langRuns(s){
     if (tk[i].t !== "K" || L[i] === "J" || tk[i].z){ i++; continue; }
     let j = i; while (j < tk.length && tk[j].t === "K") j++;
     const prev = tk[i - 1], next = tk[j];
-    const touchesKana = (prev && (prev.t === "A" || prev.t === "R") && L[i - 1] === "J") || (next && (next.t === "A" || next.t === "R") && L[j] === "J");
+    // only within the same stretch of text: kana on the other side of a marked span's edge belongs to that span
+    const same = x => x && x.g === tk[i].g && x.z === tk[i].z;
+    const touchesKana = (same(prev) && (prev.t === "A" || prev.t === "R") && L[i - 1] === "J") || (same(next) && (next.t === "A" || next.t === "R") && L[j] === "J");
     const zh = tk.slice(i, j).some(x => ZH_ONLY.has(x.c));
     if (touchesKana && !zh) for (let k = i; k < j; k++) L[k] = "J";
     i = j;
