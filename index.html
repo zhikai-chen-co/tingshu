@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书</h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v4</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -159,6 +159,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <script>
 "use strict";
+// never run 听书 inside its own book frame
+if (window.self !== window.top){ document.documentElement.innerHTML = ""; throw new Error("nested"); }
 /* ---------- storage ---------- */
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -326,10 +328,23 @@ function hookFrame(){
   quietUntil = Date.now() + 1500;
   f.contentWindow.addEventListener("scroll", userScrolled, { passive:true });
   f.contentWindow.addEventListener("hashchange", followBook);
-  // links that leave the book open in a new tab instead of replacing it
+  // links inside the book: never let the frame navigate away (on iPhone that loaded 听书 itself inside the frame).
+  // "#xxx" links are turned into a hash change the book's own router handles; other links open in a new tab.
+  const fwin = f.contentWindow;
   fdoc.addEventListener("click", e => {
     const a = e.target.closest && e.target.closest("a[href]"); if (!a) return;
-    if (!a.getAttribute("href").startsWith("#")) a.target = "_blank";
+    const href = a.getAttribute("href");
+    if (!href.startsWith("#")){ a.target = "_blank"; return; }
+    if (a.hasAttribute("data-note") || href.length < 2) return; // footnote links: the book handles these itself
+    e.preventDefault();
+    const id = decodeURIComponent(href.slice(1));
+    if (fwin.location.hash === "#" + id){ followBook(); return; }
+    let pushed = false;
+    try { fwin.history.pushState(null, "", "#" + id); pushed = fwin.location.hash === "#" + id; } catch(err){}
+    if (pushed) fwin.dispatchEvent(new HashChangeEvent("hashchange"));
+    else { try { fwin.location.hash = id; } catch(err){} }
+    // books without a router: just scroll to the target
+    setTimeout(() => { const el = fdoc.getElementById(id); if (el && shown(el)) el.scrollIntoView(); }, 50);
   }, true);
   if (frameLoaded){ frameLoaded(); frameLoaded = null; }
 }
