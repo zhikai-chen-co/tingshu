@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v7</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v8</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -320,7 +320,7 @@ function sayText(node){
 const isKana = c => /[\u3041-\u309f\u30a0-\u30ff\u31f0-\u31ff\uff66-\uff9f]/.test(c) && c !== "・";
 const isKanji = c => /[\u3400-\u9fff々〆ヶ]/.test(c);
 // characters that almost never appear in Japanese text: a word containing one is Chinese
-const READ_STOP = new Set("过是这那们个说么吗呢吧还让给从里为也很把跟并经该讲语词课听读写习汉动态时间问题对发现实际样种应关书长头东门而或叫只哪谁什怎其则于两变后");
+const READ_STOP = new Set("过是这那们个说么吗呢吧还让给从里为也很跟并经该讲语词课听读习汉动态时间问题对发现实际样种应关书长头东门而或叫只哪谁什怎其则于两变后");
 const ZH_ONLY = new Set("是这那们个说么吗呢吧过还让给从里为也很把跟并经该讲语词课听读写习汉动态时间问题对发现实际样种应关书长头东门而或叫只哪谁什怎其则于两变后");
 // split speech text into runs of { ja, text } with readings already substituted
 function langRuns(s){
