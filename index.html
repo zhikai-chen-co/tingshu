@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v11</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v12</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -291,7 +291,7 @@ function blockEls(root){
     let text = el.matches("tr") ? [...c.children].map(td => sayText(td)).filter(Boolean).join(" ， ") : sayText(c);
     if (text.replace(/\u0001[^\u0002]*\u0002|[\u0001-\u0007]/g, "").length < 2) continue;
     // a line of dialogue: the author gave it a voice slot (m1, f1 …)
-    const vs = (el.closest("[data-v]") || {}).dataset; if (vs && vs.v) text = "\u0007" + vs.v + "\u0007" + text;
+    const vs = (el.closest("[data-v]") || {}).dataset; if (vs && vs.v){ const sc = el.closest("[id]"); text = "\u0007" + vs.v + "|" + (sc ? sc.id : "") + "\u0007" + text; }
     out.push({ el, text });
   }
   return out;
@@ -413,7 +413,7 @@ function langRuns(s){
   for (let i = runs.length - 2; i >= 0; i--) if (runs[i + 1].ja === runs[i].ja){ runs[i].text += runs[i + 1].text; runs.splice(i + 1, 1); }
   return runs.filter(r => r.text.trim());
 }
-const plainOf = s => langRuns(s.replace(/^\u0007\w+\u0007/, "")).map(r => r.text).join("");
+const plainOf = s => langRuns(s.replace(/^\u0007[^\u0007]*\u0007/, "")).map(r => r.text).join("");
 const hasJa = s => /[\u0001\u0003]/.test(s) || /[\u3041-\u309f\u30a0-\u30ff]/.test(s);
 
 // full text of the book, from the original file (the book's own script may hide or detach lectures)
@@ -623,11 +623,21 @@ function voiceFor(text){ return isZh(text) ? { name:cfg.zh, lang:"zh-CN", zh:tru
 const TRIM_IN = `<mstts:silence type="Leading-exact" value="0ms"/>`;
 const TRIM_OUT = () => `<mstts:silence type="Tailing-exact" value="${cfg.gap}ms"/>`;
 // voices for the speakers in a dialogue (slot set by the book on each line)
-const SLOTS = { m1:"ja-JP-KeitaNeural", m2:"ja-JP-DaichiNeural", m3:"ja-JP-NaokiNeural", f1:"ja-JP-AoiNeural", f2:"ja-JP-MayuNeural", f3:"ja-JP-ShioriNeural" };
+// Keita stays the narrator; men in a dialogue get the other male voices, shuffled per lesson
+// (the same lesson always gets the same cast, so a character never changes voice mid-dialogue).
+const MEN = ["ja-JP-DaichiNeural", "ja-JP-NaokiNeural", "ja-JP-MasaruMultilingualNeural"];
+const SLOTS = { f1:"ja-JP-AoiNeural", f2:"ja-JP-MayuNeural", f3:"ja-JP-ShioriNeural" };
+function slotVoice(slot, seed){
+  if (SLOTS[slot]) return SLOTS[slot];
+  const m = /^m(\d)$/.exec(slot); if (!m) return null;
+  let h = 2166136261; for (const ch of seed || "") h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const a = MEN.slice(); for (let i = a.length - 1; i > 0; i--){ h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a[(+m[1] - 1) % a.length];
+}
 function ssml(text){
   let jv = cfg.ja;
-  const sm = text.match(/^\u0007(\w+)\u0007/);
-  if (sm){ text = text.slice(sm[0].length); if (SLOTS[sm[1]]) jv = SLOTS[sm[1]]; }
+  const sm = text.match(/^\u0007(\w+)(?:\|([^\u0007]*))?\u0007/);
+  if (sm){ text = text.slice(sm[0].length); const sv = slotVoice(sm[1], sm[2]); if (sv) jv = sv; }
   if (hasJa(text)){
     const runs = langRuns(text);
     const parts = runs.map((r, i) => {
@@ -665,6 +675,7 @@ async function audioFor(text){
       });
       if (r.status === 429 && tries++ < 4){ await new Promise(s => setTimeout(s, 1500 * tries)); continue; }
       // if the service ever refuses the silence trimming, ask again without it rather than fail
+      if (r.status === 400 && sent.includes("Masaru")){ sent = sent.replace(/ja-JP-MasaruMultilingualNeural/g, "ja-JP-DaichiNeural"); continue; }
       if (r.status === 400 && sent.includes("mstts:silence")){ sent = sent.replace(/<mstts:silence[^>]*\/>/g, ""); continue; }
       break;
     }
