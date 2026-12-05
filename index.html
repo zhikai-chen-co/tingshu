@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v13</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v14</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -622,6 +622,8 @@ function voiceFor(text){ return isZh(text) ? { name:cfg.zh, lang:"zh-CN", zh:tru
 // no padding at the start or end of each clip: the gap between paragraphs is set here, not by the voice
 const TRIM_IN = `<mstts:silence type="Leading-exact" value="0ms"/>`;
 const TRIM_OUT = () => `<mstts:silence type="Tailing-exact" value="${cfg.gap}ms"/>`;
+// where Chinese hands over to Japanese (or back) inside one paragraph: a short breath, not the voice's default pause
+const MID_OUT = `<mstts:silence type="Tailing-exact" value="80ms"/>`;
 // voices for the speakers in a dialogue (slot set by the book on each line)
 // men in a dialogue: four male voices, shuffled per lesson (the same lesson always gets the same cast,
 // so a character never changes voice mid-dialogue). Women never get Nanami.
@@ -644,7 +646,7 @@ function ssml(text){
       const name = r.ja ? jv : (isZh(r.text) ? cfg.zh : cfg.en);
       let inner = esc(r.text);
       if (!r.ja && name === cfg.zh && cfg.style) inner = `<mstts:express-as style="${cfg.style}">${inner}</mstts:express-as>`;
-      return `<voice name="${name}">${i === 0 ? TRIM_IN : ""}${i === runs.length - 1 ? TRIM_OUT() : ""}${inner}</voice>`;
+      return `<voice name="${name}">${TRIM_IN}${i === runs.length - 1 ? TRIM_OUT() : MID_OUT}${inner}</voice>`;
     });
     return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN">${parts.join("")}</speak>`;
   }
