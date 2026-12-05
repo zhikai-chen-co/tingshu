@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v9</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v11</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -99,7 +99,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   </div>
   <div id="frameWrap"><iframe id="bookFrame" sandbox="allow-scripts allow-same-origin allow-popups"></iframe></div>
   <div id="player">
-    <div id="nowline">点 ▶ 从上次的位置开始</div>
+    <div id="nowline">点 ▶ 从上次的位置开始；点正文里的任意一段，就从那一段听</div>
     <div id="ctrls">
       <button class="sm" id="hereBtn" title="从屏幕上的位置开始">从这里</button>
       <button id="prevBtn" title="上一段">⏮</button>
@@ -483,9 +483,38 @@ function hookFrame(){
     // books without a router: just scroll to the target
     setTimeout(() => { const el = fdoc.getElementById(id); if (el && shown(el)) el.scrollIntoView(); }, 50);
   }, true);
+  fdoc.addEventListener("click", tapJump);
   if (frameLoaded){ frameLoaded(); frameLoaded = null; }
 }
 $("bookFrame").addEventListener("load", hookFrame);
+// tap a paragraph in the book: listen from there. Anything the book itself makes clickable
+// (links, buttons, sliders, blurred first-pass text, inline camera words) keeps its own job.
+function tapJump(e){
+  if (e.defaultPrevented || !blocks.length) return;
+  const t = e.target; if (!t || !t.closest) return;
+  const w = $("bookFrame").contentWindow;
+  try { if (String(w.getSelection())) return; } catch(err){}
+  if (t.closest("a,button,input,select,textarea,label,summary,details,[onclick],[role=button],.cover,svg,canvas,video,audio")) return;
+  for (let el = t; el && el.nodeType === 1 && el !== fdoc.body; el = el.parentElement){
+    if (w.getComputedStyle(el).cursor === "pointer") return;
+  }
+  let hit = -1, best = Infinity;
+  for (let i = 0; i < blocks.length; i++){
+    const el = liveEl(blocks[i]);
+    if (el && (el === t || el.contains(t))){ const n = el.textContent.length; if (n < best){ best = n; hit = i; } }
+  }
+  if (hit < 0 || hit === cur) return;
+  const from = cur, wasPiece = piece;
+  if (playing) playAt(hit, 0, true); else { cur = hit; piece = 0; mark(hit, true); showNow(); saveSoon(); }
+  undoTap(from, wasPiece);
+}
+function undoTap(from, pc){
+  const t = $("toast");
+  t.innerHTML = '从这一段开始 · <button style="color:inherit;text-decoration:underline;padding:0 2px">回到刚才</button>';
+  t.classList.remove("hidden");
+  t.querySelector("button").onclick = () => { t.classList.add("hidden"); if (playing) playAt(from, pc, true); else { cur = from; piece = pc; mark(from, true); showNow(); saveSoon(); } };
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 4000);
+}
 // the reader tapped a link inside the book (next lecture, table of contents): move the player there
 let ownNav = false;
 function followBook(){
@@ -594,7 +623,7 @@ function voiceFor(text){ return isZh(text) ? { name:cfg.zh, lang:"zh-CN", zh:tru
 const TRIM_IN = `<mstts:silence type="Leading-exact" value="0ms"/>`;
 const TRIM_OUT = () => `<mstts:silence type="Tailing-exact" value="${cfg.gap}ms"/>`;
 // voices for the speakers in a dialogue (slot set by the book on each line)
-const SLOTS = { m1:"ja-JP-KeitaNeural", m2:"ja-JP-DaichiNeural", m3:"ja-JP-NaokiNeural", f1:"ja-JP-NanamiNeural", f2:"ja-JP-AoiNeural", f3:"ja-JP-MayuNeural" };
+const SLOTS = { m1:"ja-JP-KeitaNeural", m2:"ja-JP-DaichiNeural", m3:"ja-JP-NaokiNeural", f1:"ja-JP-AoiNeural", f2:"ja-JP-MayuNeural", f3:"ja-JP-ShioriNeural" };
 function ssml(text){
   let jv = cfg.ja;
   const sm = text.match(/^\u0007(\w+)\u0007/);
