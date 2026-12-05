@@ -80,7 +80,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 <section id="lib">
   <header>
-    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v5</small></h1>
+    <h1>听书 <small style="font-size:12px;font-weight:400;opacity:.45">v6</small></h1>
     <div class="hbtns">
       <button class="pill" id="setBtn1">设置</button>
       <button class="pill acc" id="impBtn">＋ 导入</button>
@@ -288,7 +288,7 @@ function blockEls(root){
     const c = el.cloneNode(true);
     c.querySelectorAll("sup,.fn,svg,script,style,button").forEach(x => x.remove());
     const text = sayText(c);
-    if (text.replace(/[\u0001-\u0004]|\u0001[^\u0002]*\u0002/g, "").length < 2) continue;
+    if (text.replace(/\u0001[^\u0002]*\u0002|[\u0001-\u0006]/g, "").length < 2) continue;
     out.push({ el, text });
   }
   return out;
@@ -305,6 +305,8 @@ function sayText(node){
     if (n.nodeType !== 1) return;
     if (n.matches("rp")) return;
     if (n.matches(".kn,rt")){ const r = n.textContent.replace(/[()（）\s]/g, ""); if (r) s += "\u0001" + r + "\u0002"; return; }
+    // the author marked this as Chinese (a gloss next to a Japanese word): always the Chinese voice
+    if (n.matches("[lang^='zh']")){ s += "\u0005"; for (const ch of n.childNodes) walk(ch, ja); s += "\u0006"; return; }
     const open = !ja && n.matches(JA_SEL);
     if (open) s += "\u0003";
     for (const ch of n.childNodes) walk(ch, ja || open);
@@ -322,9 +324,11 @@ const ZH_ONLY = new Set("是这那们个说么吗呢吧过还让给从里为也�
 // split speech text into runs of { ja, text } with readings already substituted
 function langRuns(s){
   // tokens: one per kana / kanji / other character; a reading turns the kanji just before it into one group
-  const tk = []; let force = 0, region = 0;
+  const tk = []; let force = 0, region = 0, zh = 0;
   for (let i = 0; i < s.length; i++){
     const c = s[i];
+    if (c === "\u0005"){ zh++; continue; }
+    if (c === "\u0006"){ zh = Math.max(0, zh - 1); continue; }
     if (c === "\u0003"){ if (!force++) region++; continue; }
     if (c === "\u0004"){ force = Math.max(0, force - 1); continue; }
     if (c === "\u0001"){
@@ -344,7 +348,7 @@ function langRuns(s){
       if (n){ const g = tk.splice(k, n); tk.push({ t:"R", c: g.map(x => x.c).join(""), r, n, f: g[0].f, g: g[0].g }); }
       continue;
     }
-    tk.push({ t: isKana(c) ? "A" : isKanji(c) ? "K" : "O", c, f: force > 0, g: force > 0 ? region : 0 });
+    tk.push({ t: isKana(c) ? "A" : isKanji(c) ? "K" : "O", c, f: force > 0 && !zh, g: force > 0 && !zh ? region : 0, z: zh > 0 });
   }
   // a reading in brackets after a word: 夕暮れ(ゆうぐれ) becomes one read word; 積(つ)もる(つもる) is not read twice
   for (let i = 0; i < tk.length; i++){
@@ -361,7 +365,7 @@ function langRuns(s){
     } else if (said === y){ tk.splice(i, j + 1 - i); i--; }
   }
   // language of each token: kana and annotated kanji are Japanese, plain kanji Chinese, the rest follows its neighbours
-  const L = tk.map(x => x.f ? "J" : x.t === "A" || x.t === "R" ? "J" : x.t === "K" ? "Z" : "");
+  const L = tk.map(x => x.z ? (x.t === "O" ? "" : "Z") : x.f ? "J" : x.t === "A" || x.t === "R" ? "J" : x.t === "K" ? "Z" : "");
   // a span the author marked as Japanese that has no kana but has Chinese-only characters is really Chinese
   const regions = new Map();
   tk.forEach(x => { if (x.g){ const r = regions.get(x.g) || { kana:false, zh:false }; if (x.t === "A" || x.t === "R") r.kana = true; if (x.t === "K" && ZH_ONLY.has(x.c)) r.zh = true; regions.set(x.g, r); } });
@@ -376,7 +380,7 @@ function langRuns(s){
   }
   // plain kanji written right against kana (恐れ入ります, 明日の会議) are a Japanese word, unless a character gives it away as Chinese
   for (let i = 0; i < tk.length; ){
-    if (tk[i].t !== "K" || L[i] === "J"){ i++; continue; }
+    if (tk[i].t !== "K" || L[i] === "J" || tk[i].z){ i++; continue; }
     let j = i; while (j < tk.length && tk[j].t === "K") j++;
     const prev = tk[i - 1], next = tk[j];
     const touchesKana = (prev && (prev.t === "A" || prev.t === "R") && L[i - 1] === "J") || (next && (next.t === "A" || next.t === "R") && L[j] === "J");
@@ -589,7 +593,7 @@ function ssml(text){
     });
     return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="zh-CN">${parts.join("")}</speak>`;
   }
-  text = text.replace(/[\u0001-\u0004]/g, "");
+  text = text.replace(/\u0001[^\u0002]*\u0002|[\u0001-\u0006]/g, "");
   const v = voiceFor(text);
   let inner = esc(text);
   if (v.zh && cfg.style) inner = `<mstts:express-as style="${cfg.style}">${inner}</mstts:express-as>`;
